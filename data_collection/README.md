@@ -93,3 +93,21 @@ cd ~/haptics_enhanced_imitation_learning/data_collection
 python record_dvrk_episodes.py --no-gui --psm PSM2 --fps 1000 --image_fps 20 --seconds_per_episode 10
 ```
 Press `q` to start recording a trial. Once the trial finishes, the script will show the capture statistics and prompt you to `Save episode_XXX? [Y/n]` or discard it.
+
+### Replaying recorded episodes
+To validate and list the recorded trajectories without moving the robot:
+```bash
+python replay_hdf5_episodes.py /path/to/episode_directory
+```
+
+To view the recorded video alongside synchronized joint position, joint velocity, and force/torque plots without moving the robot:
+```bash
+python replay_hdf5_episodes.py /path/to/episode_directory --visualize
+```
+The viewer uses the `left` camera when available (otherwise the first camera); select a different feed with `--camera right`, `--camera wrist_1`, or `--camera wrist_2`.
+
+To replay each `episode_*.hdf5` in filename order on a dVRK PSM, first source the ROS 2 and dVRK environments as above, then explicitly enable playback:
+```bash
+python replay_hdf5_episodes.py /path/to/episode_directory --psm PSM2 --execute
+```
+Live robot playback also opens the synchronized viewer. The script asks for confirmation before playback and before each episode. Verify the robot is enabled, clear, and already at the demonstrated start pose before confirming; the script does not home or reposition the arm. `--speed` changes playback speed relative to recorded timestamps (for example, `--speed 0.5` plays at half speed). Playback sends only the recorded `/action` joint positions (six arm joints and one jaw joint); recorded images, forces, and measured states are displayed, not sent to the robot.

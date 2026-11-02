@@ -853,10 +853,22 @@ if QT_AVAILABLE:
             requested = meta["requested_steps"]
             dropped = meta["dropped_steps"]
             ratio = meta["capture_ratio"] * 100.0
+            requested_fps = float(meta["requested_fps"])
+            trial_duration = requested / requested_fps if requested_fps > 0 else 0.0
+            kinematic_rate = captured / trial_duration if trial_duration > 0 else 0.0
+            camera_stats = []
+            for camera, frames in camera_images.items():
+                image_rate = len(frames) / trial_duration if trial_duration > 0 else 0.0
+                camera_name = camera.replace("_", " ").title()
+                camera_stats.append(f"{camera_name}: {len(frames)} frames ({image_rate:.1f} Hz)")
 
-            stats_str = (f"<b>Trial #{self.spin_episode_idx.value()} Review:</b> "
-                         f"Captured <b>{captured}</b> / {requested} steps "
-                         f"({ratio:.1f}% ratio), <b>{dropped}</b> dropped.")
+            stats_str = (
+                f"<b>Trial #{self.spin_episode_idx.value()} Review:</b><br>"
+                f"Kinematics: <b>{captured}/{requested}</b> frames "
+                f"({kinematic_rate:.1f} Hz, {ratio:.1f}% captured, {dropped} dropped).<br>"
+                f"Images: {'; '.join(camera_stats)} "
+                f"(target {float(meta['requested_image_fps']):.1f} Hz)."
+            )
             self.lbl_review_stats.setText(stats_str)
             self.lbl_record_status.setText("Trial Completed! Choose to Save or Discard below.")
             self.btn_save.setEnabled(True)
