@@ -100,14 +100,23 @@ To validate and list the recorded trajectories without moving the robot:
 python replay_hdf5_episodes.py /path/to/episode_directory
 ```
 
-To view the recorded video alongside synchronized joint position, joint velocity, and force/torque plots without moving the robot:
+To view the recorded video alongside synchronized observed joint position (`qpos`), commanded action, joint velocity, and force/torque plots without moving the robot:
 ```bash
 python replay_hdf5_episodes.py /path/to/episode_directory --visualize
 ```
 The viewer uses the `left` camera when available (otherwise the first camera); select a different feed with `--camera right`, `--camera wrist_1`, or `--camera wrist_2`.
 
+For the HDF5 episodes recorded by the CIS2 dVRK recorder, use `replay_old_hdf5_episodes.py`. It defaults to `/home/vkamath7/cis2_haptics/CIS2_Haptics_Enhanced_Imitation_Learning/act_dvrk/data_recording/dvrk_dataset` and handles the recorder's one-image-per-action layout and BGR camera frames. Its viewer displays observed joint position (`qpos`) beside the commanded action:
+```bash
+python replay_old_hdf5_episodes.py --visualize
+```
+You can pass another episode directory as the first argument. To move the robot through the recorded commands instead of only visualizing them, use `--execute`. Before each episode, the script moves to the mean of the episodes' first recorded joint positions; verify the robot is enabled and the motion path is clear before confirming:
+```bash
+python replay_old_hdf5_episodes.py --execute
+```
+
 To replay each `episode_*.hdf5` in filename order on a dVRK PSM, first source the ROS 2 and dVRK environments as above, then explicitly enable playback:
 ```bash
 python replay_hdf5_episodes.py /path/to/episode_directory --psm PSM2 --execute
 ```
-Live robot playback also opens the synchronized viewer. The script asks for confirmation before playback and before each episode. Verify the robot is enabled, clear, and already at the demonstrated start pose before confirming; the script does not home or reposition the arm. `--speed` changes playback speed relative to recorded timestamps (for example, `--speed 0.5` plays at half speed). Playback sends only the recorded `/action` joint positions (six arm joints and one jaw joint); recorded images, forces, and measured states are displayed, not sent to the robot.
+Live robot playback also opens the synchronized viewer. The script asks for confirmation before playback and before each episode. Before replaying each episode, it moves the arm and jaw to the mean of `observations/qpos[0]` across the input directory using `move_jp`; verify the robot is enabled and the motion path is clear before confirming. This is not a homing or recovery motion. `--speed` changes playback speed relative to recorded timestamps (for example, `--speed 0.5` plays at half speed). Playback sends only the recorded `/action` joint positions (six arm joints and one jaw joint); recorded images, forces, and measured states are displayed, not sent to the robot.

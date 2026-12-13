@@ -15,6 +15,45 @@ ARM_JOINTS = 6
 JAW_JOINTS = 1
 
 
+def load_start_pose_from_episode(path):
+    """Return the mean first recorded joint position from a file or directory."""
+    files = (
+        [path]
+        if os.path.isfile(path)
+        else sorted(
+            glob.glob(os.path.join(path, "*.hdf5"))
+            + glob.glob(os.path.join(path, "*.h5"))
+        )
+    )
+    positions = []
+    for filename in files:
+        with h5py.File(filename, "r") as episode:
+            if "observations/qpos" not in episode:
+                raise ValueError(f"{filename}: missing required dataset observations/qpos")
+            qpos = episode["observations/qpos"]
+            if (
+                qpos.ndim != 2
+                or qpos.shape[0] == 0
+                or qpos.shape[1] < ARM_JOINTS + JAW_JOINTS
+            ):
+                raise ValueError(
+                    f"{filename}: observations/qpos must have at least one row and "
+                    f"{ARM_JOINTS + JAW_JOINTS} columns"
+                )
+            position = np.asarray(
+                qpos[0, :ARM_JOINTS + JAW_JOINTS], dtype=np.float32
+            )
+            if not np.all(np.isfinite(position)):
+                raise ValueError(f"{filename}: start pose must contain only finite values")
+            positions.append(position)
+
+    if not positions:
+        raise FileNotFoundError(f"No episodes found: {path}")
+
+    position = np.mean(positions, axis=0)
+    return position[:ARM_JOINTS], position[ARM_JOINTS:ARM_JOINTS + JAW_JOINTS]
+
+
 def load_episodes(input_dir):
     """Load and validate replay data while leaving video frames on disk."""
     if not os.path.isdir(input_dir):
@@ -148,16 +187,25 @@ class PlaybackArm:
                 operating_state_instance=operating_state_instance,
             )
             self._utils.add_servo_jp()
+            self._utils.add_move_jp()
 
     def __init__(self, crtk_module, ral):
         self._utils = crtk_module.utils(self, ral)
         self._utils.add_operating_state()
         self._utils.add_servo_jp()
+        self._utils.add_move_jp()
         self.jaw = self.Jaw(
             crtk_module,
             ral.create_child("/jaw"),
             operating_state_instance=self,
         )
+
+
+def move_to_start_pose(arm, start_pose):
+    """Move the arm and jaw to a precomputed start pose and wait for both moves."""
+    arm_position, jaw_position = start_pose
+    arm.move_jp(np.asarray(arm_position, dtype=np.float32)).wait()
+    arm.jaw.move_jp(np.asarray(jaw_position, dtype=np.float32)).wait()
 
 
 class PlaybackStopped(Exception):
@@ -181,21 +229,25 @@ class ReplayViewer:
         self.root.protocol("WM_DELETE_WINDOW", self._close)
 
         figure = Figure(figsize=(15, 9), constrained_layout=True)
-        grid = figure.add_gridspec(3, 2, width_ratios=(1.15, 1.0))
+        grid = figure.add_gridspec(3, 3, width_ratios=(1.1, 1.0, 1.0))
         self.video_ax = figure.add_subplot(grid[:, 0])
         self.position_ax = figure.add_subplot(grid[0, 1])
-        self.velocity_ax = figure.add_subplot(grid[1, 1])
-        self.force_ax = figure.add_subplot(grid[2, 1])
+        self.action_ax = figure.add_subplot(grid[0, 2])
+        self.velocity_ax = figure.add_subplot(grid[1, 1:])
+        self.force_ax = figure.add_subplot(grid[2, 1:])
         self.video_ax.axis("off")
         self.video_ax.set_title("Recorded video")
         self.video_message = self.video_ax.text(
             0.5, 0.5, "Waiting for video",
             ha="center", va="center", transform=self.video_ax.transAxes,
         )
-        self.position_ax.set_title("Joint position (rad)")
+        self.position_ax.set_title("Observed state / qpos (rad)")
+        self.action_ax.set_title("Action command (rad)")
         self.velocity_ax.set_title("Joint velocity (rad/s)")
         self.force_ax.set_title("Recorded force / torque")
-        for axis in (self.position_ax, self.velocity_ax, self.force_ax):
+        for axis in (
+            self.position_ax, self.action_ax, self.velocity_ax, self.force_ax
+        ):
             axis.set_xlabel("Episode time (s)")
             axis.grid(True, alpha=0.25)
 
@@ -255,6 +307,12 @@ class ReplayViewer:
             unavailable="No joint-position data",
         )
         self._update_plot(
+            "action", self.action_ax, episode["action"], times, start, end,
+            labels=_joint_labels(episode["action"].shape[1]),
+            ylabel="Commanded position (rad)",
+            unavailable="No action data",
+        )
+        self._update_plot(
             "velocity", self.velocity_ax, episode["qvel"], times, start, end,
             labels=_joint_labels(episode["qvel"].shape[1])
             if episode["qvel"] is not None else [],
@@ -271,7 +329,9 @@ class ReplayViewer:
         )
         right = max(current_time, 0.1)
         left = max(0.0, right - self.window_seconds)
-        for axis in (self.position_ax, self.velocity_ax, self.force_ax):
+        for axis in (
+            self.position_ax, self.action_ax, self.velocity_ax, self.force_ax
+        ):
             axis.set_xlim(left, right)
 
         self.root.title(
@@ -366,18 +426,22 @@ def check_connections(ral, timeout_sec=5.0):
             ral.check_connections()
 
 
-def replay_all(crtk_module, ral, episodes, speed, psm, viewer, camera):
+def replay_all(crtk_module, ral, episodes, speed, psm, viewer, camera, start_pose):
     if ral is not None and hasattr(ral, "check_connections"):
         check_connections(ral)
 
     arm = PlaybackArm(crtk_module, ral.create_child(psm)) if ral is not None else None
+    if arm is not None and start_pose is None:
+        raise ValueError("A recorded start pose is required for robot playback")
+
     for episode in episodes:
         if arm is not None:
             input(
-                f"Ready to replay {os.path.basename(episode['path'])}. "
-                "Verify the arm is enabled, clear, and positioned at this episode's start pose, "
-                "then press Enter (Ctrl+C to stop): "
+                f"Ready to move to the mean recorded start pose before "
+                f"{os.path.basename(episode['path'])}. Verify the arm is enabled "
+                "and the motion path is clear, then press Enter (Ctrl+C to stop): "
             )
+            move_to_start_pose(arm, start_pose)
         try:
             replay_episode(arm, episode, speed, viewer, camera)
         except PlaybackStopped:
@@ -425,10 +489,20 @@ def main():
     if args.camera and not any(args.camera in episode["camera_names"] for episode in episodes):
         parser.error(f"Camera '{args.camera}' is not present in any episode")
 
+    start_pose = None
     if args.execute:
+        try:
+            start_pose = load_start_pose_from_episode(args.input_dir)
+        except (OSError, ValueError) as exc:
+            parser.error(f"Could not load a start pose: {exc}")
+        print(
+            "Mean recorded start pose: "
+            f"arm={np.round(start_pose[0], 4).tolist()}, "
+            f"jaw={np.round(start_pose[1], 4).tolist()}"
+        )
         confirmation = input(
-            "WARNING: this will move the robot through the recorded trajectories. "
-            "Type REPLAY to continue: "
+            "WARNING: this will move the robot to the mean recorded start pose and "
+            "then through the recorded trajectories. Type REPLAY to continue: "
         )
         if confirmation != "REPLAY":
             print("Playback cancelled.")
@@ -439,11 +513,14 @@ def main():
         ral = crtk_module.ral("hdf5_episode_replay")
         ral.spin_and_execute(
             lambda: replay_all(
-                crtk_module, ral, episodes, args.speed, args.psm, viewer, args.camera
+                crtk_module, ral, episodes, args.speed, args.psm, viewer, args.camera,
+                start_pose,
             )
         )
     else:
-        replay_all(None, None, episodes, args.speed, args.psm, viewer, args.camera)
+        replay_all(
+            None, None, episodes, args.speed, args.psm, viewer, args.camera, start_pose
+        )
 
 
 if __name__ == "__main__":
