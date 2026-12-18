@@ -1,0 +1,34 @@
+{
+    "psm_force_source": {
+        "component": "PSM2",
+        "interface": "Arm",
+        "function": "body/measured_cf",
+        "body_cf_orientation_absolute": true,
+        "use_disturbance_torque": false
+    },
+    "mtm_force_source": {
+        "component": "MTMR",
+        "interface": "Arm",
+        "function": "body/measured_cf",
+        "body_cf_orientation_absolute": true,
+        "use_disturbance_torque": false
+    },
+    "scale": 1,
+    "mtm_force_gain": 1,
+    "psm_force_scale": 1,
+    "teleop_mode": "contact",
+    "pid_profiles": {
+        "psm_default": "/home/vkamath7/ros2_ws/src/cisst-saw/sawIntuitiveResearchKit/share/pid/default_PID/sawControllersPID-PSM.json",
+        "psm_bilateral": "/home/vkamath7/ros2_ws/src/cisst-saw/sawIntuitiveResearchKit/share/pid/bilateral_PID_nural/sawControllersPID-PSM.json",
+        "mtm_default": "/home/vkamath7/ros2_ws/src/cisst-saw/sawIntuitiveResearchKit/share/pid/bilateral_PID/sawControllersPID-MTM.json",
+        "mtm_bilateral": "/home/vkamath7/ros2_ws/src/cisst-saw/sawIntuitiveResearchKit/share/pid/bilateral_PID_nural/sawControllersPID-MTM.json"
+    },
+    "contact_detection": {
+        "model_dir": "/home/vkamath7/force_estimation/contact_detection/bilateral_teleop/models/training_features_first3joints_psm_mtm_lstm_ft0.5_fs-bilateral-unilateral_seq5/lstm/gray_foam_heldout",
+        "probability_threshold": 0.5,
+        "debounce_samples_in": 10,
+        "debounce_samples_out": 1
+    }
+}
+    
+    
