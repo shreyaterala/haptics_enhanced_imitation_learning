@@ -72,6 +72,8 @@ run study_gui.py
 source dvrk_venv/bin/activate 
 source /opt/ros/jazzy/setup.bash 
 source ~/ros2_ws/install/setup.bash 
+cd ~/haptics_enhanced_imitation_learning/data_collection 
+python record_gui.py 
 ```
 
 ## Running Inference
