@@ -108,3 +108,12 @@ ros2 run dvrk_robot dvrk_system -j system-PSM2.json -K -p 0.001
 cd ~/haptics_enhanced_imitation_lear##ning/data_collection 
 python record_gui.py
 ```
+5. run the inference code
+```
+source dvrk_venv/bin/activate 
+cd ~/ros2_ws 
+source /opt/ros/jazzy/setup.bash 
+source install/setup.bash
+cd ~/cis2_haptics/bi_act_dvrk
+python run_dvrk_act.py --model [model-type] --ckpt_dir [path-to-checkpoint-dir] --start_from_episode [path-to-starting-episode] 
+```
